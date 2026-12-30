@@ -1,10 +1,9 @@
-import type { Message } from '../shared/protocol.ts';
 import { withParameter, type ModelSpec, type Parameter } from '../shared/spec.ts';
 import { runTurn, TurnError, userMessage, type Progress } from './agent.ts';
-import { browserClient, streamTurn } from './claude.ts';
 import { BuildError, Engine } from './engine/client.ts';
 import type { BuildResult } from './engine/kernel.ts';
 import { toGlb, toStl } from './export.ts';
+import * as host from './host.ts';
 import { canRedo, canUndo, current, emptyHistory, goTo, push } from './history.ts';
 import { deleteProject, listProjects, saveProject, type LogEntry, type Project } from './store.ts';
 import { Viewer } from './viewer.ts';
@@ -26,24 +25,24 @@ const buttons = {
 
 const EXAMPLES = ['손잡이가 달린 머그컵', '벽에 나사로 다는 헤드폰 걸이', '칸이 3개인 연필꽂이, 모서리는 둥글게', '지름 60mm, 이가 20개인 톱니바퀴'];
 
-const HOSTED = !['localhost', '127.0.0.1'].includes(location.hostname);
 const ERRORS: Record<TurnError['code'], string> = {
   login: '비밀번호를 입력해야 대화할 수 있습니다.',
-  auth: HOSTED
-    ? 'Claude API 키가 맞지 않습니다. Cloudflare에 등록한 ANTHROPIC_API_KEY를 확인해 주세요.'
-    : 'Claude API 키를 확인할 수 없습니다. 프로그램 폴더의 .env 파일에 ANTHROPIC_API_KEY를 넣고 다시 실행해 주세요.',
   setup: '아직 배포 설정이 끝나지 않았습니다. Cloudflare에 비밀값 ANTHROPIC_API_KEY와 ACCESS_PASSWORD(12자 이상)를 등록해 주세요.',
   billing: 'Claude API 사용 잔액이 부족합니다. Claude Console에서 충전한 뒤 다시 시도해 주세요.',
   rate_limit: '짧은 시간에 요청이 많았습니다. 잠시 후 다시 시도해 주세요.',
   overloaded: '지금 Claude에 요청이 몰려 있습니다. 잠시 후 다시 시도해 주세요.',
   too_long: '대화가 너무 길어졌습니다. 모델을 파일로 저장하고 새 작업을 시작해 주세요.',
-  network: '연결이 끊어졌습니다. 프로그램이 실행 중인지, 인터넷이 연결되어 있는지 확인해 주세요.',
+  usage_limit: 'Claude 사용 한도에 도달했습니다. 한도가 풀린 뒤 다시 시도해 주세요.',
+  denied: 'Claude 사용을 허용해야 대화할 수 있습니다. 페이지를 새로고침한 뒤 다시 보내고, 물어보면 허용을 눌러 주세요.',
+  session: 'Claude 로그인이 끝났습니다. claude.ai에 다시 로그인해 주세요.',
+  unavailable: '여기서는 Claude와 대화할 수 없습니다. claude.ai에 로그인한 뒤 이 페이지를 열어 주세요.',
   unknown: '요청을 처리하지 못했습니다.',
   refusal: 'Claude가 이 요청에는 답하지 않았습니다. 다르게 표현해 주세요.',
   max_tokens: '답이 너무 길어 중간에 끊겼습니다. 더 작은 단계로 나누어 말해 주세요.',
   max_steps: '여러 번 고쳐 봤지만 끝내지 못했습니다. 화면에는 마지막으로 성공한 모델이 있습니다. 더 단순하게 요청해 주세요.',
+  ...host.errors,
 };
-const RETRYABLE = new Set<string>(['auth', 'setup', 'billing', 'rate_limit', 'overloaded', 'network', 'unknown']);
+const RETRYABLE = new Set<string>(['auth', 'setup', 'billing', 'rate_limit', 'overloaded', 'network', 'unknown', 'usage_limit', 'session']);
 
 const engine = new Engine();
 const viewer = new Viewer($('#view'));
@@ -114,13 +113,13 @@ async function converse() {
 
   try {
     status.textContent = '생각하는 중';
-    await runTurn(target.messages, { send: requestTurn, apply: applyFromAi, onProgress }, running.signal);
+    await runTurn(target.messages, { send: host.send, apply: applyFromAi, onProgress }, running.signal);
   } catch (error) {
     if (running.signal.aborted) {
       addLog({ from: 'note', text: '중단했습니다.' });
     } else {
       const code = error instanceof TurnError ? error.code : 'unknown';
-      if (code === 'login') return login.showModal();
+      if (code === 'login') return void logIn();
       if (code === 'unknown') console.error(error);
       const detail = code === 'unknown' && error instanceof Error ? `\n${error.message}` : '';
       addLog({ from: 'note', text: ERRORS[code] + detail });
@@ -147,38 +146,12 @@ function offerRetry() {
   log.querySelector('.note:last-of-type')?.append(retry);
 }
 
-const claude = browserClient();
-const requestTurn = (messages: Message[], signal: AbortSignal) => streamTurn(claude, messages, signal);
-
-// 인터넷에 배포한 주소에서만 나온다. 비밀번호가 맞으면 하던 요청을 이어서 보낸다.
-const login = $<HTMLDialogElement>('#login');
-const password = $<HTMLInputElement>('#password');
-login.querySelector('form')!.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const problem = $('#login-problem');
-  problem.textContent = '';
-  const response = await fetch('/api/login', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ password: password.value }),
-  }).catch(() => null);
-  if (response?.ok) {
-    password.value = '';
-    login.close();
-    void converse();
-    return;
-  }
-  problem.textContent = response?.status === 401 ? '비밀번호가 맞지 않습니다.'
-    : response?.status === 429 ? '여러 번 틀렸습니다. 1분 뒤에 다시 시도해 주세요.'
-    : '로그인하지 못했습니다. 잠시 후 다시 시도해 주세요.';
-  password.select();
-});
-login.querySelector<HTMLButtonElement>('button[type=button]')!.onclick = () => login.close();
-login.addEventListener('close', () => {
-  if (running || project.messages.at(-1)?.role !== 'user') return;
+/** 비밀번호가 맞으면 하던 요청을 이어서 보낸다. */
+async function logIn() {
+  if (await host.askLogin()) return converse();
   addLog({ from: 'note', text: ERRORS.login });
   offerRetry();
-});
+}
 
 async function applyFromAi(spec: ModelSpec, toolUseId: string) {
   const result = await engine.build(spec);
@@ -395,18 +368,13 @@ function parameterRow(p: Parameter) {
 
 // ── 내보내기 ─────────────────────────────────────────
 
-function download(data: ArrayBuffer, extension: string, type: string) {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([data], { type }));
-  link.download = `${(project.title || '모델').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim()}.${extension}`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-}
+const fileName = () => (project.title || '모델').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim();
 buttons.stl.onclick = () => void whileBusy(async () => {
-  download(toStl((await engine.build(current(project.history)!.spec, { merged: true })).merged!), 'stl', 'model/stl');
+  const { merged } = await engine.build(current(project.history)!.spec, { merged: true });
+  await host.saveFile(fileName(), 'stl', toStl(merged!));
 });
 buttons.glb.onclick = () => void whileBusy(async () => {
-  download(await toGlb(await engine.build(current(project.history)!.spec)), 'glb', 'model/gltf-binary');
+  await host.saveFile(fileName(), 'glb', await toGlb(await engine.build(current(project.history)!.spec)));
 });
 
 // ── 작업 목록과 저장 ──────────────────────────────────
@@ -450,11 +418,18 @@ buttons.new.onclick = async () => {
   await open(newProject());
   input.focus();
 };
-buttons.delete.onclick = async () => {
-  if (!confirm(`‘${project.title || '새 작업'}’ 작업을 삭제할까요? 삭제하면 되돌릴 수 없습니다.`)) return;
+const confirmDelete = $<HTMLDialogElement>('#confirm-delete');
+buttons.delete.onclick = () => {
+  confirmDelete.querySelector('h2')!.textContent = `‘${project.title || '새 작업'}’ 작업을 삭제할까요?`;
+  confirmDelete.returnValue = '';
+  confirmDelete.showModal();
+};
+confirmDelete.querySelectorAll('button').forEach((b) => { b.onclick = () => confirmDelete.close(b.value); });
+confirmDelete.addEventListener('close', async () => {
+  if (confirmDelete.returnValue !== 'delete') return;
   await deleteProject(project.id).catch(console.error);
   await open((await listProjects().catch(() => []))[0] ?? newProject());
-};
+});
 
 // ── 화면 상태 ────────────────────────────────────────
 
@@ -487,4 +462,5 @@ function notify(text: string) {
 }
 
 await open((await listProjects().catch(() => []))[0] ?? newProject());
+host.keepDraft(input);
 input.focus();
