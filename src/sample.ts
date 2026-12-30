@@ -27,6 +27,7 @@ the function body, as plain JavaScript with no escaping and no Markdown fence
 ${CLOSE}
 The first part is valid JSON with this schema, without "code": ${JSON.stringify(TOOLS[0]!.input_schema.properties)}
 Write at most one block per message and stop right after it. The app runs it and answers with <result> in the next message, with the picture attached when it can. Never write <result> yourself. When you are satisfied with the result, or no change is needed, answer the user without a block.
+<attached_pictures> at the end of a message is written by the app and says what each attached picture is.
 The app removes the block before showing your message, so never mention it.
 
 The conversation with the user starts now.`;
@@ -40,12 +41,18 @@ function toText({ content }: Message): string {
   if (!content || typeof content === 'string') return content ?? '';
   return content.map((b) => {
     if (b.type === 'text') return b.text;
+    if (b.type === 'image') return '(The user attached a drawing here.)';
     if (b.type === 'tool_use') return render(b.input);
     if (b.type !== 'tool_result') return '';
     const text = typeof b.content === 'string' ? b.content : (b.content ?? []).map((c) => (c.type === 'text' ? c.text : '')).join('');
     return `<result${b.is_error ? ' error="true"' : ''}>${text}</result>`;
   }).filter(Boolean).join('\n');
 }
+
+type Base64Image = { type: 'image'; source: { type: 'base64'; media_type: string; data: string } };
+const isImage = <T extends { type: string }>(b: T): b is T & Base64Image => b.type === 'image' && (b as { source?: { type?: string } }).source?.type === 'base64';
+const toBlob = ({ source }: Base64Image) =>
+  new Blob([Uint8Array.from(atob(source.data), (ch) => ch.charCodeAt(0))], { type: source.media_type });
 
 const hasResult = (m: Message) => Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result');
 
@@ -60,7 +67,7 @@ function lastModel(messages: Message[]): unknown {
   return undefined;
 }
 
-export function toSampleInput(messages: Message[]): { input: Parameters<Sample>[0]; images: Blob[] } {
+export function toSampleInput(messages: Message[], maxImages = 0): { input: Parameters<Sample>[0]; images: Blob[] } {
   const turns = messages.map((m) => ({ role: m.role as 'user' | 'assistant', content: toText(m) || '(empty)' }));
   // 사용자의 말에서만 자르고, 마지막 말부터는 늘 남긴다.
   let start = messages.length;
@@ -74,17 +81,24 @@ export function toSampleInput(messages: Message[]): { input: Parameters<Sample>[
   const dropped = start > 0 && lastModel(messages.slice(start)) === undefined ? lastModel(messages.slice(0, start)) : undefined;
   if (dropped) intro += `\n\nEarlier messages were left out. The last model you built in them:\n${render(dropped)}`;
 
-  const images: Blob[] = [];
+  // 그림은 마지막 말에만 붙일 수 있다. 결과를 도면과 견줄 수 있게, 가장 최근에 받은 도면을 매번 함께 보낸다.
   const last = messages.at(-1)?.content;
-  for (const b of Array.isArray(last) ? last : []) {
-    if (b.type !== 'tool_result' || !Array.isArray(b.content)) continue;
-    for (const c of b.content) {
-      if (c.type === 'image' && c.source.type === 'base64') {
-        images.push(new Blob([Uint8Array.from(atob(c.source.data), (ch) => ch.charCodeAt(0))], { type: c.source.media_type }));
-      }
-    }
+  const results = (Array.isArray(last) ? last : [])
+    .flatMap((b) => (b.type === 'tool_result' && Array.isArray(b.content) ? b.content : [])).filter(isImage);
+  const source = messages.findLast((m) => Array.isArray(m.content) && m.content.some(isImage))?.content;
+  const drawings = (Array.isArray(source) ? source : []).filter(isImage);
+  const shownResults = results.slice(0, maxImages);
+  const shownDrawings = drawings.slice(0, maxImages - shownResults.length);
+  const input = [{ role: 'user' as const, content: intro }, ...turns.slice(start)];
+  if (shownDrawings.length) {
+    const order = [
+      ...shownResults.map(() => 'your current result (four views)'),
+      ...shownDrawings.map((_, i) => `the user's drawing${drawings.length > 1 ? ` ${i + 1} of ${drawings.length}` : ''}`),
+    ];
+    const end = input.at(-1)!;
+    input[input.length - 1] = { ...end, content: `${end.content}\n<attached_pictures>${order.map((o, i) => `${i + 1}: ${o}`).join('; ')}</attached_pictures>` };
   }
-  return { input: [{ role: 'user', content: intro }, ...turns.slice(start)], images };
+  return { input, images: [...shownResults, ...shownDrawings].map(toBlob) };
 }
 
 /** 지금까지 온 글 가운데 사용자에게 보여도 되는 부분 */
@@ -122,8 +136,8 @@ const CODES: Record<string, ErrorCode> = {
 };
 
 /** 대화를 한 번 보내고, API를 쓸 때와 같은 이벤트로 바꿔 흘려보낸다. */
-export async function* sampleTurn(sample: Sample, canSee: boolean, messages: Message[], signal: AbortSignal): AsyncGenerator<TurnEvent> {
-  const { input, images } = toSampleInput(messages);
+export async function* sampleTurn(sample: Sample, maxImages: number, messages: Message[], signal: AbortSignal): AsyncGenerator<TurnEvent> {
+  const { input, images } = toSampleInput(messages, maxImages);
   const queue: TurnEvent[] = [];
   let wake = () => {};
   let shown = 0;
@@ -140,7 +154,7 @@ export async function* sampleTurn(sample: Sample, canSee: boolean, messages: Mes
   };
 
   void sample(input, {
-    signal, cache: false, ...(canSee && images.length ? { images } : {}),
+    signal, cache: false, ...(images.length ? { images } : {}),
     onText: ({ text }) => show(text, visibleText(text)),
   }).then(({ text, truncated }) => {
     const { say, call } = parseReply(text);

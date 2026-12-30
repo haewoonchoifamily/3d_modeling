@@ -1,5 +1,6 @@
 import type { ContentBlock, ErrorCode, Message, ToolResult, TurnEvent } from '../shared/protocol.ts';
 import { parameterValues, validateSpec, type ModelSpec } from '../shared/spec.ts';
+import type { ImageBlock } from './drawings.ts';
 import type { Version } from './history.ts';
 
 export const MAX_STEPS = 8;
@@ -107,14 +108,14 @@ function lastAppliedToolUse(messages: Message[]): string | undefined {
 }
 
 /** 사용자의 말에, AI가 모를 수 있는 화면 상태(되돌리기·슬라이더·선택)를 덧붙인다. */
-export function userMessage(text: string, messages: Message[], version: Version | undefined, selected: string | null): Message {
+export function userMessage(text: string, messages: Message[], version: Version | undefined, selected: string | null, drawings: ImageBlock[] = []): Message {
   const state: Record<string, unknown> = {};
   if (version) {
     if (lastAppliedToolUse(messages) === version.toolUseId) state.current_parameter_values = parameterValues(version.spec);
     else state.current_model = version.spec;
     state.selected_part = selected;
   }
-  const blocks: Extract<Message['content'], unknown[]> = [];
+  const blocks: Extract<Message['content'], unknown[]> = [...drawings];
   if (version) blocks.push({ type: 'text', text: `<editor_state>${JSON.stringify(state)}</editor_state>` });
   blocks.push({ type: 'text', text });
   return { role: 'user', content: blocks };

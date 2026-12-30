@@ -17,8 +17,13 @@
         </header>
         <div id="log" role="log" aria-live="polite" tabindex="0"></div>
         <form id="form">
-          <div id="picked" hidden><span></span><button type="button" aria-label="부품 선택 해제">×</button></div>
+          <div id="above">
+            <div id="picked" hidden><span></span><button type="button" aria-label="부품 선택 해제">×</button></div>
+            <ul id="drawings" aria-label="붙인 그림" hidden></ul>
+          </div>
           <textarea id="input" rows="2" aria-label="메시지"></textarea>
+          <input id="files" type="file" accept="image/*,.pdf,application/pdf" multiple hidden />
+          <button id="attach" type="button" title="스케치나 도면 사진, 캡처, PDF를 붙입니다. 끌어다 놓거나 붙여 넣어도 됩니다.">그림 붙이기</button>
           <button id="send" type="submit">보내기</button>
         </form>
       </section>
