@@ -4,7 +4,7 @@ export type Message = Anthropic.Beta.Messages.BetaMessageParam;
 export type ContentBlock = Anthropic.Beta.Messages.BetaContentBlock;
 export type ToolResult = Anthropic.Beta.Messages.BetaToolResultBlockParam;
 
-export type ErrorCode = 'login' | 'setup' | 'auth' | 'billing' | 'rate_limit' | 'overloaded' | 'too_long' | 'network' | 'unknown'
+export type ErrorCode = 'login' | 'setup' | 'daily_limit' | 'auth' | 'billing' | 'rate_limit' | 'overloaded' | 'too_long' | 'network' | 'unknown'
   // claude.ai 페이지에서만 나온다.
   | 'usage_limit' | 'denied' | 'session' | 'unavailable';
 

@@ -7,8 +7,11 @@
   // 모든 파일에 보안 헤더를 붙이려고 Worker를 먼저 거친다.
   "assets": { "directory": "./dist/", "binding": "ASSETS", "run_worker_first": true },
   "ratelimits": [{ "name": "LOGIN_LIMIT", "namespace_id": "3301", "simple": { "limit": 10, "period": 60 } }],
+  // Claude로 로그인한 사람의 하루 사용 횟수를 센다.
+  "durable_objects": { "bindings": [{ "name": "USAGE", "class_name": "Usage" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Usage"] }],
   "observability": { "enabled": true },
   "workers_dev": true,
   "preview_urls": false
-  // 비밀값 ANTHROPIC_API_KEY, ACCESS_PASSWORD는 Cloudflare에 직접 등록한다. README 참고.
+  // 비밀값(API 키, 로그인 설정)은 Cloudflare에 직접 등록한다. README 참고.
 }

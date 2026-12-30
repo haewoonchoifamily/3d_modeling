@@ -46,3 +46,4 @@ export function keepDraft(input: HTMLTextAreaElement): void {
 }
 
 export const askLogin = async () => false;
+export const loginResult = (): 'ok' | 'failed' | null => null;
