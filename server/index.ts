@@ -2,23 +2,21 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import Anthropic from '@anthropic-ai/sdk';
-import { streamTurn } from './turn.ts';
+import { fileHeaders } from './headers.ts';
+import { handleTurn } from './turn.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DIST = join(ROOT, 'dist');
 const DEV = process.argv.includes('--dev');
 const PORT = Number(process.env.PORT) || 5173;
-const MAX_BODY = 32 * 1024 * 1024; // Claude API의 요청 크기 한도
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
 };
-const PAGE_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-// AI가 쓴 코드를 실행하는 Worker에만 코드 평가를 허용한다.
-const WORKER_CSP = "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'self'";
 
 const vite = DEV
   ? await (await import('vite')).createServer({ root: ROOT, server: { middlewareMode: true }, appType: 'spa' })
@@ -47,37 +45,19 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 }
 
 async function turn(req: IncomingMessage, res: ServerResponse) {
-  if (req.method !== 'POST' || !req.headers['content-type']?.startsWith('application/json')) {
-    res.writeHead(405).end();
-    return;
-  }
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > MAX_BODY) {
-      res.writeHead(413, { connection: 'close' }).end();
-      return;
-    }
-    chunks.push(chunk);
-  }
-  let messages: unknown;
-  try {
-    messages = JSON.parse(Buffer.concat(chunks).toString('utf8'))?.messages;
-  } catch { /* 아래에서 400 */ }
-  if (!Array.isArray(messages) || !messages.length) {
-    res.writeHead(400).end();
-    return;
-  }
-
   const abort = new AbortController();
   res.on('close', () => abort.abort());
-  res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
-  // 요청마다 만들어야 서버를 켠 뒤에 한 로그인도 반영된다.
-  for await (const event of streamTurn(new Anthropic(), messages, abort.signal)) {
-    res.write(JSON.stringify(event) + '\n');
-  }
-  res.end();
+  const request = new Request(`http://localhost${req.url}`, {
+    method: req.method,
+    headers: { 'content-type': req.headers['content-type'] ?? '', 'content-length': req.headers['content-length'] ?? '0' },
+    ...(req.method === 'POST' ? { body: Readable.toWeb(req) as ReadableStream, duplex: 'half' } : {}),
+  } as RequestInit);
+  const response = await handleTurn(request, { model: process.env.MODELER_MODEL, signal: abort.signal });
+  res.writeHead(response.status, Object.fromEntries(response.headers));
+  if (!response.body) return void res.end();
+  await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), res).catch(() => {
+    res.destroy(); // 브라우저가 중단했거나 Claude와의 연결이 끊겼다.
+  });
 }
 
 async function serveFile(path: string, res: ServerResponse) {
@@ -96,9 +76,7 @@ async function serveFile(path: string, res: ServerResponse) {
   res.writeHead(200, {
     'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
     'content-length': info.size,
-    'content-security-policy': /\/worker-[^/]*\.js$/.test(path) ? WORKER_CSP : PAGE_CSP,
-    'x-content-type-options': 'nosniff',
-    'cache-control': path.startsWith('/assets/') ? 'max-age=31536000, immutable' : 'no-cache',
+    ...fileHeaders(path),
   });
   createReadStream(file).pipe(res);
 }

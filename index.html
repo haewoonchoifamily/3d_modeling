@@ -37,6 +37,15 @@
         <div id="params" aria-label="치수"></div>
       </section>
     </main>
+    <dialog id="login" aria-labelledby="login-title">
+      <form>
+        <h2 id="login-title">비밀번호를 입력해 주세요</h2>
+        <p>이 주소의 주인이 정한 비밀번호입니다.</p>
+        <input id="password" type="password" autocomplete="current-password" aria-label="비밀번호" required />
+        <p id="login-problem" role="alert"></p>
+        <div><button type="button">취소</button><button type="submit">들어가기</button></div>
+      </form>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

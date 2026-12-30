@@ -1,6 +1,7 @@
-import type { ErrorCode, Message, TurnEvent } from '../shared/protocol.ts';
+import type { Message } from '../shared/protocol.ts';
 import { withParameter, type ModelSpec, type Parameter } from '../shared/spec.ts';
 import { runTurn, TurnError, userMessage, type Progress } from './agent.ts';
+import { browserClient, streamTurn } from './claude.ts';
 import { BuildError, Engine } from './engine/client.ts';
 import type { BuildResult } from './engine/kernel.ts';
 import { toGlb, toStl } from './export.ts';
@@ -25,8 +26,13 @@ const buttons = {
 
 const EXAMPLES = ['손잡이가 달린 머그컵', '벽에 나사로 다는 헤드폰 걸이', '칸이 3개인 연필꽂이, 모서리는 둥글게', '지름 60mm, 이가 20개인 톱니바퀴'];
 
+const HOSTED = !['localhost', '127.0.0.1'].includes(location.hostname);
 const ERRORS: Record<TurnError['code'], string> = {
-  auth: 'Claude API 키를 확인할 수 없습니다. 프로그램 폴더의 .env 파일에 ANTHROPIC_API_KEY를 넣고 다시 실행해 주세요.',
+  login: '비밀번호를 입력해야 대화할 수 있습니다.',
+  auth: HOSTED
+    ? 'Claude API 키가 맞지 않습니다. Cloudflare에 등록한 ANTHROPIC_API_KEY를 확인해 주세요.'
+    : 'Claude API 키를 확인할 수 없습니다. 프로그램 폴더의 .env 파일에 ANTHROPIC_API_KEY를 넣고 다시 실행해 주세요.',
+  setup: '아직 배포 설정이 끝나지 않았습니다. Cloudflare에 비밀값 ANTHROPIC_API_KEY와 ACCESS_PASSWORD(12자 이상)를 등록해 주세요.',
   billing: 'Claude API 사용 잔액이 부족합니다. Claude Console에서 충전한 뒤 다시 시도해 주세요.',
   rate_limit: '짧은 시간에 요청이 많았습니다. 잠시 후 다시 시도해 주세요.',
   overloaded: '지금 Claude에 요청이 몰려 있습니다. 잠시 후 다시 시도해 주세요.',
@@ -37,7 +43,7 @@ const ERRORS: Record<TurnError['code'], string> = {
   max_tokens: '답이 너무 길어 중간에 끊겼습니다. 더 작은 단계로 나누어 말해 주세요.',
   max_steps: '여러 번 고쳐 봤지만 끝내지 못했습니다. 화면에는 마지막으로 성공한 모델이 있습니다. 더 단순하게 요청해 주세요.',
 };
-const RETRYABLE = new Set<string>(['auth', 'billing', 'rate_limit', 'overloaded', 'network', 'unknown']);
+const RETRYABLE = new Set<string>(['auth', 'setup', 'billing', 'rate_limit', 'overloaded', 'network', 'unknown']);
 
 const engine = new Engine();
 const viewer = new Viewer($('#view'));
@@ -114,6 +120,7 @@ async function converse() {
       addLog({ from: 'note', text: '중단했습니다.' });
     } else {
       const code = error instanceof TurnError ? error.code : 'unknown';
+      if (code === 'login') return login.showModal();
       if (code === 'unknown') console.error(error);
       const detail = code === 'unknown' && error instanceof Error ? `\n${error.message}` : '';
       addLog({ from: 'note', text: ERRORS[code] + detail });
@@ -140,30 +147,38 @@ function offerRetry() {
   log.querySelector('.note:last-of-type')?.append(retry);
 }
 
-async function* requestTurn(messages: Message[], signal: AbortSignal): AsyncGenerator<TurnEvent> {
-  const fail = (code: ErrorCode, message = ''): TurnEvent => ({ type: 'error', code, message });
-  try {
-    const response = await fetch('/api/turn', {
-      method: 'POST', signal,
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ messages }),
-    });
-    if (response.status === 413) return void (yield fail('too_long'));
-    if (!response.ok || !response.body) return void (yield fail('unknown', `HTTP ${response.status}`));
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let rest = '';
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return;
-      const lines = (rest + value).split('\n');
-      rest = lines.pop()!;
-      for (const line of lines) if (line) yield JSON.parse(line) as TurnEvent;
-    }
-  } catch (error) {
-    if (signal.aborted) throw error;
-    yield fail('network', String(error));
+const claude = browserClient();
+const requestTurn = (messages: Message[], signal: AbortSignal) => streamTurn(claude, messages, signal);
+
+// 인터넷에 배포한 주소에서만 나온다. 비밀번호가 맞으면 하던 요청을 이어서 보낸다.
+const login = $<HTMLDialogElement>('#login');
+const password = $<HTMLInputElement>('#password');
+login.querySelector('form')!.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const problem = $('#login-problem');
+  problem.textContent = '';
+  const response = await fetch('/api/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password: password.value }),
+  }).catch(() => null);
+  if (response?.ok) {
+    password.value = '';
+    login.close();
+    void converse();
+    return;
   }
-}
+  problem.textContent = response?.status === 401 ? '비밀번호가 맞지 않습니다.'
+    : response?.status === 429 ? '여러 번 틀렸습니다. 1분 뒤에 다시 시도해 주세요.'
+    : '로그인하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+  password.select();
+});
+login.querySelector<HTMLButtonElement>('button[type=button]')!.onclick = () => login.close();
+login.addEventListener('close', () => {
+  if (running || project.messages.at(-1)?.role !== 'user') return;
+  addLog({ from: 'note', text: ERRORS.login });
+  offerRetry();
+});
 
 async function applyFromAi(spec: ModelSpec, toolUseId: string) {
   const result = await engine.build(spec);
