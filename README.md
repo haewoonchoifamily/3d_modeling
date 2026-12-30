@@ -39,6 +39,14 @@ npm start
 | `PORT` | `5173` | 서버 포트 |
 | `MODELER_MODEL` | `claude-opus-5-6` | 사용할 Claude 모델 |
 
+## claude.ai 페이지로 쓰기
+
+API 키 없이, 페이지를 여는 사람의 Claude 계정(Pro 등) 사용 한도로 대화하는 버전입니다. `npm run build:claude`로 만든 `dist-claude/`의 파일을 claude.ai 아티팩트로 올립니다. 아티팩트에는 `sample`(이미지 포함), `downloads`, `ui` 기능을 선언해야 합니다.
+
+- 처음 말을 보낼 때 Claude 사용을 허용할지 묻습니다.
+- claude.ai가 `.glb`를 바로 저장하지 못해 GLB는 zip에 담아 저장합니다.
+- 이 버전만의 코드는 `src/host-claude.ts`(연결·저장)와 `src/sample.ts`(대화를 글로 바꿔 주고받기)입니다.
+
 ## Cloudflare에 배포
 
 인터넷 주소가 생기므로 비밀번호를 아는 사람만 대화할 수 있게 되어 있습니다. 비밀값 두 개를 등록하기 전에는 대화가 열리지 않습니다.

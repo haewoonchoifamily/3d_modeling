@@ -10,6 +10,7 @@
     "start": "vite build && node --env-file-if-exists=.env server/index.ts",
     "dev": "node --env-file-if-exists=.env server/index.ts --dev",
     "build": "vite build",
+    "build:claude": "vite build --mode claude",
     "deploy": "vite build && wrangler deploy",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
