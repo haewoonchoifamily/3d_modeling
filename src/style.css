@@ -92,6 +92,11 @@ dialog::backdrop { background: rgb(28 42 38 / .5); }
 dialog h2 { font-size: 18px; margin: 0; }
 dialog p { margin: 4px 0 12px; color: var(--soft); font-size: 14px; }
 #login #login-problem { color: #a63a1c; min-height: 1.5em; margin: 6px 0; }
+#login section + section:not([hidden]) { margin-top: 14px; }
+#login-claude:not([hidden]) + #login-password { border-top: 1px solid var(--line); padding-top: 14px; }
+#login p a { color: var(--mat); }
+#login label { display: block; margin-bottom: 4px; font-size: 14px; color: var(--soft); }
+#login #login-claude p:last-child { margin-top: 10px; font-size: 13px; }
 #login input { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 16px; }
 #sheet-dialog { width: min(1080px, calc(100% - 24px)); max-width: none; }
 #sheet-view { display: block; margin: 12px 0; overflow: auto; border: 1px solid var(--line); background: #fff; }
@@ -104,6 +109,56 @@ dialog p { margin: 4px 0 12px; color: var(--soft); font-size: 14px; }
 dialog div { display: flex; justify-content: flex-end; gap: 8px; }
 .danger { background: #a63a1c; border-color: #a63a1c; color: #fff; }
 #login [type="submit"] { background: var(--mat); border-color: var(--mat); color: #fff; }
+
+/* Claude 로그인 버튼. 모양은 Anthropic이 정한 그대로 써야 한다: https://platform.claude.com/docs/en/manage-claude/oauth-apps/buttons */
+.claude-button {
+  --claude-button-fill: #FFFFFF;
+  --claude-button-fill-hover: #F5F4ED;
+  --claude-button-text: #141413;
+  --claude-button-border: #87867F;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(10em / 14);
+  box-sizing: border-box;
+  min-height: calc(40em / 14);
+  padding: calc(8em / 14) calc(12em / 14);
+  border: 1px solid var(--claude-button-border);
+  border-radius: calc(8em / 14);
+  background: var(--claude-button-fill);
+  font: 500 0.875rem/1.4286 ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 0.875rem;
+  letter-spacing: normal;
+  text-transform: none;
+  cursor: pointer;
+}
+.claude-button,
+.claude-button:link,
+.claude-button:visited,
+.claude-button:hover,
+.claude-button:focus,
+.claude-button:active {
+  color: var(--claude-button-text);
+  text-decoration: none;
+}
+.claude-button:hover {
+  background: var(--claude-button-fill-hover);
+}
+.claude-button:focus-visible {
+  outline: 2px solid var(--claude-button-text);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--claude-button-fill);
+}
+.claude-button svg {
+  flex: none;
+  width: calc(20em / 14);
+  height: calc(20em / 14);
+}
+.claude-button path {
+  fill: #D97757;
+  stroke: none;
+}
 
 @media (max-width: 760px) {
   main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 52dvh minmax(0, 1fr); }

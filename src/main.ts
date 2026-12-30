@@ -29,13 +29,14 @@ const buttons = {
 const EXAMPLES = ['손잡이가 달린 머그컵', '벽에 나사로 다는 헤드폰 걸이', '칸이 3개인 연필꽂이, 모서리는 둥글게', '지름 60mm, 이가 20개인 톱니바퀴'];
 
 const ERRORS: Record<TurnError['code'], string> = {
-  login: '비밀번호를 입력해야 대화할 수 있습니다.',
-  setup: '아직 배포 설정이 끝나지 않았습니다. Cloudflare에 비밀값 ANTHROPIC_API_KEY와 ACCESS_PASSWORD(12자 이상)를 등록해 주세요.',
+  login: '로그인해야 대화할 수 있습니다.',
+  setup: '아직 배포 설정이 끝나지 않았습니다. Cloudflare에 비밀값 ANTHROPIC_API_KEY와 로그인 설정을 등록해 주세요. 방법은 README에 있습니다.',
   billing: 'Claude API 사용 잔액이 부족합니다. Claude Console에서 충전한 뒤 다시 시도해 주세요.',
   rate_limit: '짧은 시간에 요청이 많았습니다. 잠시 후 다시 시도해 주세요.',
   overloaded: '지금 Claude에 요청이 몰려 있습니다. 잠시 후 다시 시도해 주세요.',
   too_long: '대화가 너무 길어졌습니다. 모델을 파일로 저장하고 새 작업을 시작해 주세요.',
   usage_limit: 'Claude 사용 한도에 도달했습니다. 한도가 풀린 뒤 다시 시도해 주세요.',
+  daily_limit: '오늘 쓸 수 있는 횟수를 모두 썼습니다. 내일(한국 시각 자정 이후) 이어서 할 수 있습니다. 치수 조절과 저장은 지금도 됩니다.',
   denied: 'Claude 사용을 허용해야 대화할 수 있습니다. 페이지를 새로고침한 뒤 다시 보내고, 물어보면 허용을 눌러 주세요.',
   session: 'Claude 로그인이 끝났습니다. claude.ai에 다시 로그인해 주세요.',
   unavailable: '여기서는 Claude와 대화할 수 없습니다. claude.ai에 로그인한 뒤 이 페이지를 열어 주세요.',
@@ -45,7 +46,7 @@ const ERRORS: Record<TurnError['code'], string> = {
   max_steps: '여러 번 고쳐 봤지만 끝내지 못했습니다. 화면에는 마지막으로 성공한 모델이 있습니다. 더 단순하게 요청해 주세요.',
   ...host.errors,
 };
-const RETRYABLE = new Set<string>(['auth', 'setup', 'billing', 'rate_limit', 'overloaded', 'network', 'unknown', 'usage_limit', 'session']);
+const RETRYABLE = new Set<string>(['auth', 'setup', 'billing', 'rate_limit', 'overloaded', 'network', 'unknown', 'usage_limit', 'daily_limit', 'session']);
 
 const engine = new Engine();
 const viewer = new Viewer($('#view'));
@@ -232,10 +233,10 @@ function offerRetry() {
     retry.remove();
     void converse();
   };
-  log.querySelector('.note:last-of-type')?.append(retry);
+  [...log.querySelectorAll('.note')].at(-1)?.append(retry);
 }
 
-/** 비밀번호가 맞으면 하던 요청을 이어서 보낸다. */
+/** 로그인하면 하던 요청을 이어서 보낸다. */
 async function logIn() {
   if (await host.askLogin()) return converse();
   addLog({ from: 'note', text: ERRORS.login });
@@ -631,3 +632,11 @@ function notify(text: string) {
 await open((await listProjects().catch(() => []))[0] ?? newProject());
 host.keepDraft(input);
 input.focus();
+
+// Claude로 로그인하러 떠나기 전에 보낸 말을 이어서 보낸다.
+const login = host.loginResult();
+if (login === 'ok' && project.messages.at(-1)?.role === 'user') void converse();
+if (login === 'failed') {
+  addLog({ from: 'note', text: 'Claude 로그인을 마치지 못했습니다. 다시 시도해 주세요. 계속 안 되면 다른 방법으로 로그인하거나 이 주소의 주인에게 알려 주세요.' });
+  offerRetry();
+}

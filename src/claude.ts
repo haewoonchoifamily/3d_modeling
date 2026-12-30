@@ -53,6 +53,7 @@ function describe(error: unknown): { code: ErrorCode; message: string } {
   const message = error instanceof Error ? error.message : String(error);
   const type = error instanceof Anthropic.APIError ? (error.type as string | null | undefined) : undefined;
   if (type === 'login_required') return { code: 'login', message };
+  if (type === 'daily_limit') return { code: 'daily_limit', message };
   if (type === 'setup_required') return { code: 'setup', message };
   if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) return { code: 'auth', message };
   if (error instanceof Anthropic.RateLimitError) return { code: 'rate_limit', message };

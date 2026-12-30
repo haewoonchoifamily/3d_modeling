@@ -28,13 +28,21 @@ export async function saveFile(name: string, extension: Extension, data: ArrayBu
 
 export function keepDraft(_input: HTMLTextAreaElement): void {}
 
-/** 인터넷에 배포한 주소에서만 쓰인다. 비밀번호가 맞으면 true. */
-export function askLogin(): Promise<boolean> {
+/**
+ * 인터넷에 배포한 주소에서만 쓰인다. 비밀번호가 맞으면 true.
+ * Claude 로그인은 페이지를 떠났다가 돌아오므로 loginResult()가 이어받는다.
+ */
+export async function askLogin(): Promise<boolean> {
+  const methods = (await fetch('/api/login').then((r) => r.json()).catch(() => null)) as { password: boolean; claude: boolean } | null;
   const login = document.querySelector<HTMLDialogElement>('#login')!;
   const password = login.querySelector<HTMLInputElement>('#password')!;
   const problem = login.querySelector('#login-problem')!;
+  const submit = login.querySelector<HTMLButtonElement>('button[type=submit]')!;
+  login.querySelector<HTMLElement>('#login-claude')!.hidden = !methods?.claude;
+  login.querySelector<HTMLElement>('#login-password')!.hidden = submit.hidden = password.disabled = methods?.password === false;
   login.querySelector('form')!.onsubmit = async (e) => {
     e.preventDefault();
+    if (password.disabled) return;
     problem.textContent = '';
     const response = await fetch('/api/login', {
       method: 'POST',
@@ -56,4 +64,12 @@ export function askLogin(): Promise<boolean> {
   return new Promise((resolve) => {
     login.addEventListener('close', () => resolve(login.returnValue === 'ok'), { once: true });
   });
+}
+
+/** Claude 로그인 화면에서 방금 돌아왔으면 그 결과. 주소에 붙은 표시는 지운다. */
+export function loginResult(): 'ok' | 'failed' | null {
+  const result = new URLSearchParams(location.search).get('login');
+  if (result !== 'ok' && result !== 'failed') return null;
+  history.replaceState(null, '', location.pathname);
+  return result;
 }
