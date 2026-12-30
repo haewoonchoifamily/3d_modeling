@@ -1,4 +1,5 @@
 import { zipSync } from 'three/addons/libs/fflate.module.js';
+import type { Extension } from './host.ts';
 import type { Message, TurnEvent } from '../shared/protocol.ts';
 import { sampleTurn, type Sample } from './sample.ts';
 
@@ -22,13 +23,13 @@ export const errors = {
   network: 'Claude와의 연결이 끊어졌습니다. 잠시 후 다시 시도해 주세요.',
 };
 
-export async function saveFile(name: string, extension: 'stl' | 'glb', data: ArrayBuffer): Promise<void> {
+export async function saveFile(name: string, extension: Extension, data: ArrayBuffer): Promise<void> {
   const downloads = await claude?.use('downloads');
   if (!downloads) throw new Error('downloads is not available');
-  // claude.ai는 .glb를 바로 저장하지 못하므로 zip에 담는다.
-  const file = extension === 'stl'
-    ? { filename: `${name}.stl`, data: new Blob([data]) }
-    : { filename: `${name}.zip`, data: new Blob([zipSync({ [`${name}.glb`]: new Uint8Array(data) }) as Uint8Array<ArrayBuffer>]) };
+  // claude.ai는 .glb와 .dxf를 바로 저장하지 못하므로 zip에 담는다.
+  const file = extension === 'stl' || extension === 'pdf'
+    ? { filename: `${name}.${extension}`, data: new Blob([data]) }
+    : { filename: `${name}.zip`, data: new Blob([zipSync({ [`${name}.${extension}`]: new Uint8Array(data) }) as Uint8Array<ArrayBuffer>]) };
   try {
     await downloads.save(file);
   } catch (error) {

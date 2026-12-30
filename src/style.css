@@ -93,6 +93,14 @@ dialog h2 { font-size: 18px; margin: 0; }
 dialog p { margin: 4px 0 12px; color: var(--soft); font-size: 14px; }
 #login #login-problem { color: #a63a1c; min-height: 1.5em; margin: 6px 0; }
 #login input { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 16px; }
+#sheet-dialog { width: min(1080px, calc(100% - 24px)); max-width: none; }
+#sheet-view { display: block; margin: 12px 0; overflow: auto; border: 1px solid var(--line); background: #fff; }
+#sheet-view svg { display: block; width: 100%; min-width: 640px; height: auto; max-height: calc(100dvh - 190px); }
+#sheet-dialog form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+#sheet-dialog form div { margin-left: auto; }
+#sheet-paper { border: 1px solid var(--line); border-radius: 6px; background: var(--card); padding: 4px 8px; }
+#sheet-dialog input { accent-color: var(--mat); }
+#sheet-pdf { background: var(--mat); border-color: var(--mat); color: #fff; }
 dialog div { display: flex; justify-content: flex-end; gap: 8px; }
 .danger { background: #a63a1c; border-color: #a63a1c; color: #fff; }
 #login [type="submit"] { background: var(--mat); border-color: var(--mat); color: #fff; }
@@ -104,5 +112,6 @@ dialog div { display: flex; justify-content: flex-end; gap: 8px; }
   #params { max-height: 17dvh; grid-template-columns: minmax(0, 1fr); padding: 8px 14px; }
   .tools { inset: 8px 6px auto; gap: 3px; }
   .tools button { padding: 4px 6px; font-size: 12.5px; }
+  .tools button span { display: none; }
   #input { font-size: 16px; }
 }

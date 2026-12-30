@@ -16,9 +16,11 @@ export const errors = {
   network: '연결이 끊어졌습니다. 프로그램이 실행 중인지, 인터넷이 연결되어 있는지 확인해 주세요.',
 };
 
-export async function saveFile(name: string, extension: 'stl' | 'glb', data: ArrayBuffer): Promise<void> {
+const TYPES = { stl: 'model/stl', glb: 'model/gltf-binary', pdf: 'application/pdf', dxf: 'image/vnd.dxf' };
+export type Extension = keyof typeof TYPES;
+export async function saveFile(name: string, extension: Extension, data: ArrayBuffer): Promise<void> {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([data], { type: extension === 'stl' ? 'model/stl' : 'model/gltf-binary' }));
+  link.href = URL.createObjectURL(new Blob([data], { type: TYPES[extension] }));
   link.download = `${name}.${extension}`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
