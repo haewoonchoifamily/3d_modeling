@@ -2,10 +2,12 @@ import { withParameter, type ModelSpec, type Parameter } from '../shared/spec.ts
 import { runTurn, TurnError, userMessage, type Progress } from './agent.ts';
 import { DrawingError, drawingBlocks, MAX_DRAWINGS, readDrawings, type Drawing } from './drawings.ts';
 import { BuildError, Engine } from './engine/client.ts';
-import type { BuildResult } from './engine/kernel.ts';
+import type { BuildResult, MeshData } from './engine/kernel.ts';
 import { toGlb, toStl } from './export.ts';
+import { makeSheet, type Paper, type Sheet } from './drafting.ts';
 import * as host from './host.ts';
 import { canRedo, canUndo, current, emptyHistory, goTo, push } from './history.ts';
+import { toDxf, toPdf, toSvg, type DrawText } from './sheet-files.ts';
 import { deleteProject, listProjects, saveProject, type LogEntry, type Project } from './store.ts';
 import { Viewer } from './viewer.ts';
 
@@ -20,7 +22,7 @@ const notice = $('#notice');
 const projectList = $<HTMLSelectElement>('#projects');
 const buttons = {
   undo: $<HTMLButtonElement>('#undo'), redo: $<HTMLButtonElement>('#redo'), reset: $<HTMLButtonElement>('#reset'),
-  stl: $<HTMLButtonElement>('#stl'), glb: $<HTMLButtonElement>('#glb'),
+  sheet: $<HTMLButtonElement>('#sheet'), stl: $<HTMLButtonElement>('#stl'), glb: $<HTMLButtonElement>('#glb'),
   new: $<HTMLButtonElement>('#new'), delete: $<HTMLButtonElement>('#delete'),
 };
 
@@ -481,6 +483,64 @@ buttons.glb.onclick = () => void whileBusy(async () => {
   await host.saveFile(fileName(), 'glb', await toGlb(await engine.build(current(project.history)!.spec)));
 });
 
+// ── 2D 도면 ──────────────────────────────────────────
+
+const sheetDialog = $<HTMLDialogElement>('#sheet-dialog');
+const paper = $<HTMLSelectElement>('#sheet-paper');
+const hiddenLines = $<HTMLInputElement>('#sheet-hidden');
+let sheetMesh: MeshData | null = null;
+let sheet: Sheet | null = null;
+
+function drawSheet() {
+  const now = new Date();
+  const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  sheet = makeSheet(sheetMesh!, { title: project.title || '모델', date, paper: paper.value as Paper, hidden: hiddenLines.checked });
+  $('#sheet-view').innerHTML = toSvg(sheet);
+}
+buttons.sheet.onclick = () => void whileBusy(async () => {
+  sheetMesh = (await engine.build(current(project.history)!.spec, { merged: true })).merged!;
+  drawSheet();
+  sheetDialog.showModal();
+});
+paper.onchange = hiddenLines.onchange = drawSheet;
+sheetDialog.querySelector('form')!.onsubmit = (e) => e.preventDefault();
+$('#sheet-close').onclick = () => sheetDialog.close();
+sheetDialog.addEventListener('close', () => { sheetMesh = sheet = null; });
+
+/** 한글은 화면 글꼴로 그려 그림으로 넣는다. */
+const drawText: DrawText = (text, size) => {
+  const scale = 16; // 1mm에 16점, 약 400dpi
+  const font = `${size * scale}px "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif`;
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d', { willReadFrequently: true })!;
+  context.font = font;
+  canvas.width = Math.ceil(context.measureText(text).width) + 2;
+  canvas.height = Math.ceil(size * scale * 1.4);
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = '#000';
+  context.font = font;
+  context.fillText(text, 0, size * scale * 1.05);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  return {
+    width: canvas.width, height: canvas.height, gray: Uint8Array.from({ length: data.length / 4 }, (_, i) => data[i * 4]!),
+    mmWidth: canvas.width / scale, mmHeight: canvas.height / scale, mmBase: canvas.height / scale - size * 1.05,
+  };
+};
+async function saveSheet(extension: 'pdf' | 'dxf') {
+  if (!sheet) return;
+  const data = extension === 'pdf' ? toPdf(sheet, drawText).buffer : new TextEncoder().encode(toDxf(sheet)).buffer;
+  try {
+    await host.saveFile(`${fileName()} 도면`, extension, data);
+  } catch (error) {
+    console.error(error);
+    sheetDialog.close();
+    notify('도면을 저장하지 못했습니다.');
+  }
+}
+$('#sheet-pdf').onclick = () => void saveSheet('pdf');
+$('#sheet-dxf').onclick = () => void saveSheet('dxf');
+
 // ── 작업 목록과 저장 ──────────────────────────────────
 
 let saveFailed = false;
@@ -545,7 +605,7 @@ function lock() {
   buttons.undo.disabled = blocked || !canUndo(project.history);
   buttons.redo.disabled = blocked || !canRedo(project.history);
   buttons.reset.disabled = !has;
-  buttons.stl.disabled = buttons.glb.disabled = blocked || !has;
+  buttons.sheet.disabled = buttons.stl.disabled = buttons.glb.disabled = blocked || !has;
   buttons.new.disabled = buttons.delete.disabled = blocked || !project.log.length;
   projectList.disabled = blocked;
   send.disabled = (busy || reading) && !running;

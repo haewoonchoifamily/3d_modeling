@@ -34,8 +34,9 @@
             <button id="redo" type="button">다시하기</button>
             <button id="reset" type="button">시점 맞춤</button>
             <span class="spacer"></span>
-            <button id="stl" type="button" title="3D 프린팅용 파일">STL 저장</button>
-            <button id="glb" type="button" title="다른 3D 프로그램용 파일 (색 포함)">GLB 저장</button>
+            <button id="sheet" type="button" title="정면도, 평면도, 우측면도에 치수를 적은 도면">2D 도면</button>
+            <button id="stl" type="button" title="3D 프린팅용 파일" aria-label="STL 저장">STL<span> 저장</span></button>
+            <button id="glb" type="button" title="다른 3D 프로그램용 파일 (색 포함)" aria-label="GLB 저장">GLB<span> 저장</span></button>
           </div>
           <p id="notice" role="status" hidden></p>
         </div>
@@ -46,6 +47,19 @@
       <h2 id="delete-title"></h2>
       <p>삭제하면 되돌릴 수 없습니다.</p>
       <div><button type="button" value="">취소</button><button type="button" value="delete" class="danger">삭제</button></div>
+    </dialog>
+    <dialog id="sheet-dialog" aria-labelledby="sheet-title">
+      <h2 id="sheet-title">2D 도면</h2>
+      <div id="sheet-view"></div>
+      <form>
+        <label>용지 <select id="sheet-paper"><option>A4</option><option>A3</option></select></label>
+        <label><input id="sheet-hidden" type="checkbox" checked /> 숨은선(점선) 표시</label>
+        <div>
+          <button id="sheet-close" type="button">닫기</button>
+          <button id="sheet-dxf" type="button" title="AutoCAD 같은 CAD 프로그램용 파일. 실제 크기로 저장됩니다.">DXF 저장</button>
+          <button id="sheet-pdf" type="button" title="보거나 인쇄할 파일">PDF 저장</button>
+        </div>
+      </form>
     </dialog>
     <dialog id="login" aria-labelledby="login-title">
       <form>
