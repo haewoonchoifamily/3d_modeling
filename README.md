@@ -39,11 +39,24 @@ npm start
 | `PORT` | `5173` | 서버 포트 |
 | `MODELER_MODEL` | `claude-opus-5-6` | 사용할 Claude 모델 |
 
+## Cloudflare에 배포
+
+인터넷 주소가 생기므로 비밀번호를 아는 사람만 대화할 수 있게 되어 있습니다. 비밀값 두 개를 등록하기 전에는 대화가 열리지 않습니다.
+
+1. Cloudflare 대시보드의 **Workers & Pages → Create application → GitHub**에서 이 저장소를 고릅니다.
+2. 이름은 `chat-3d-modeler`, Build command는 `npm run build`, Deploy command는 `npx wrangler deploy`로 두고, 배포할 브랜치가 `main`인지 확인합니다.
+3. 배포가 끝나면 **Settings → Variables and Secrets**에서 Secret 두 개를 추가합니다.
+   - `ANTHROPIC_API_KEY`: Claude API 키
+   - `ACCESS_PASSWORD`: 접속 비밀번호(12자 이상, 다른 곳에서 쓰지 않는 것)
+
+터미널에서 하려면 `npx wrangler login`, `npm run deploy`를 실행한 뒤 `npx wrangler secret put 이름`으로 비밀값을 넣습니다. 비밀번호나 API 키를 바꾸면 모든 기기에서 다시 로그인해야 합니다. 작업은 서버가 아니라 각 브라우저에 저장됩니다.
+
 ## 구조
 
 | 위치 | 역할 |
 |---|---|
-| `server/` | 키를 보관하고 Claude API를 호출하는 로컬 서버. 프롬프트와 도구 정의는 `prompt.ts` |
+| `server/` | 로컬 서버와 Claude 호출(`turn.ts`). 프롬프트와 도구 정의는 `prompt.ts` |
+| `worker/` | Cloudflare용 서버. 비밀번호 로그인을 더한 것 |
 | `src/agent.ts` | 대화 루프: 모델 코드를 받아 실행하고, 결과와 그림을 돌려주어 스스로 고치게 함 |
 | `src/engine/` | AI가 쓴 코드를 격리된 Worker에서 실행하는 형상 엔진(Manifold) |
 | `src/viewer.ts`, `src/main.ts` | 3D 화면과 UI |

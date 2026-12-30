@@ -75,6 +75,15 @@ button:disabled { opacity: .45; cursor: default; }
 .param span { font-size: 13px; color: var(--soft); min-width: 1.9em; }
 .param input[type="range"] { grid-column: 1 / -1; width: 100%; margin: 3px 0 0; accent-color: var(--mat); }
 
+#login { border: 0; border-radius: 10px; padding: 22px; width: min(340px, calc(100% - 32px)); color: inherit; }
+#login::backdrop { background: rgb(28 42 38 / .5); }
+#login h2 { font-size: 18px; margin: 0; }
+#login p { margin: 4px 0 12px; color: var(--soft); font-size: 14px; }
+#login #login-problem { color: #a63a1c; min-height: 1.5em; margin: 6px 0; }
+#login input { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 16px; }
+#login div { display: flex; justify-content: flex-end; gap: 8px; }
+#login [type="submit"] { background: var(--mat); border-color: var(--mat); color: #fff; }
+
 @media (max-width: 760px) {
   main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 52dvh minmax(0, 1fr); }
   .work { grid-row: 1; border-bottom: 1px solid var(--line); }

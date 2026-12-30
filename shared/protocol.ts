@@ -4,9 +4,9 @@ export type Message = Anthropic.Beta.Messages.BetaMessageParam;
 export type ContentBlock = Anthropic.Beta.Messages.BetaContentBlock;
 export type ToolResult = Anthropic.Beta.Messages.BetaToolResultBlockParam;
 
-export type ErrorCode = 'auth' | 'billing' | 'rate_limit' | 'overloaded' | 'too_long' | 'network' | 'unknown';
+export type ErrorCode = 'login' | 'setup' | 'auth' | 'billing' | 'rate_limit' | 'overloaded' | 'too_long' | 'network' | 'unknown';
 
-/** /api/turn이 한 줄에 하나씩 보내는 이벤트 */
+/** Claude의 응답에서 추린 이벤트 */
 export type TurnEvent =
   | { type: 'thinking' }
   | { type: 'text'; text: string }
