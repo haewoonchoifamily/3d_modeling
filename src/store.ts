@@ -1,7 +1,7 @@
 import type { Message } from '../shared/protocol.ts';
 import type { History } from './history.ts';
 
-export interface LogEntry { from: 'user' | 'ai' | 'note'; text: string }
+export interface LogEntry { from: 'user' | 'ai' | 'note'; text: string; /** 붙인 그림의 작은 미리보기 */ thumbnails?: string[] }
 export interface Project {
   id: string;
   title: string;

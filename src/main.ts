@@ -1,5 +1,6 @@
 import { withParameter, type ModelSpec, type Parameter } from '../shared/spec.ts';
 import { runTurn, TurnError, userMessage, type Progress } from './agent.ts';
+import { DrawingError, drawingBlocks, MAX_DRAWINGS, readDrawings, type Drawing } from './drawings.ts';
 import { BuildError, Engine } from './engine/client.ts';
 import type { BuildResult } from './engine/kernel.ts';
 import { toGlb, toStl } from './export.ts';
@@ -72,14 +73,100 @@ input.addEventListener('keydown', (e) => {
 });
 
 async function say(raw: string) {
-  const text = raw.trim();
-  if (!text || running || busy) return;
+  if (running || busy || reading) return;
+  const text = raw.trim() || (drawings.length ? '이 그림을 3D 모델로 만들어 주세요.' : '');
+  if (!text) return;
   input.value = '';
-  project.messages.push(userMessage(text, project.messages, current(project.history), selected));
+  const attached = drawings;
+  setDrawings([]);
+  project.messages.push(userMessage(text, project.messages, current(project.history), selected, drawingBlocks(attached)));
   project.title ||= text.slice(0, 40);
-  addLog({ from: 'user', text });
+  addLog({ from: 'user', text, ...(attached.length ? { thumbnails: attached.map((d) => d.thumbnail) } : {}) });
   await converse();
 }
+
+// ── 스케치와 도면 ─────────────────────────────────────
+
+const attach = $<HTMLButtonElement>('#attach');
+const files = $<HTMLInputElement>('#files');
+const drawingList = $('#drawings');
+let drawings: Drawing[] = [];
+/** 파일을 그림으로 바꾸는 중 */
+let reading = false;
+
+function setDrawings(next: Drawing[]) {
+  drawings = next;
+  drawingList.hidden = !next.length;
+  drawingList.replaceChildren(...next.map((d) => {
+    const item = document.createElement('li');
+    const image = new Image();
+    image.src = d.thumbnail;
+    image.alt = image.title = d.name;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', `${d.name} 빼기`);
+    remove.onclick = () => { setDrawings(drawings.filter((x) => x !== d)); input.focus(); };
+    item.append(image, remove);
+    return item;
+  }));
+  refresh();
+}
+
+async function addFiles(list: Iterable<File>) {
+  if (reading) return;
+  const target = project;
+  reading = true;
+  refresh();
+  let problem = '';
+  for (const file of list) {
+    const room = MAX_DRAWINGS - drawings.length;
+    if (room <= 0) {
+      problem = `그림은 한 번에 ${MAX_DRAWINGS}장까지 붙일 수 있습니다.`;
+      break;
+    }
+    try {
+      const { drawings: added, skipped } = await readDrawings(file, room);
+      if (project !== target) break;
+      setDrawings([...drawings, ...added]);
+      if (skipped) problem = `그림은 한 번에 ${MAX_DRAWINGS}장까지라 ${file.name}의 뒤쪽 ${skipped}쪽은 뺐습니다.`;
+    } catch (error) {
+      problem = error instanceof DrawingError ? error.message : `${file.name}: 읽지 못했습니다.`;
+    }
+  }
+  reading = false;
+  refresh();
+  if (problem) notify(problem);
+  input.focus();
+}
+
+attach.onclick = () => files.click();
+files.onchange = () => {
+  const chosen = [...files.files!];
+  files.value = '';
+  void addFiles(chosen);
+};
+addEventListener('paste', (e) => {
+  const pasted = [...(e.clipboardData?.files ?? [])];
+  if (!pasted.length) return;
+  e.preventDefault();
+  void addFiles(pasted);
+});
+const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  document.body.classList.add('dropping');
+});
+addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) document.body.classList.remove('dropping');
+});
+addEventListener('drop', (e) => {
+  document.body.classList.remove('dropping');
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  void addFiles(e.dataTransfer!.files);
+});
 
 async function converse() {
   const target = project;
@@ -177,9 +264,9 @@ async function applyFromAi(spec: ModelSpec, toolUseId: string) {
 function addLog(entry: LogEntry) {
   project.log.push(entry);
   log.querySelector('.empty')?.remove();
-  const el = logElement(entry);
+  const elements = logElements(entry);
   const status = log.querySelector('.status');
-  if (status) status.before(el); else log.append(el);
+  if (status) status.before(...elements); else log.append(...elements);
   scrollToEnd();
 }
 function logElement(entry: LogEntry) {
@@ -188,14 +275,26 @@ function logElement(entry: LogEntry) {
   el.textContent = entry.text;
   return el;
 }
+function logElements(entry: LogEntry): HTMLElement[] {
+  if (!entry.thumbnails?.length) return [logElement(entry)];
+  const row = document.createElement('div');
+  row.className = 'thumbnails';
+  for (const src of entry.thumbnails) {
+    const image = new Image();
+    image.src = src;
+    image.alt = '붙인 그림';
+    row.append(image);
+  }
+  return [row, logElement(entry)];
+}
 const scrollToEnd = () => { log.scrollTop = log.scrollHeight; };
 
 function drawLog() {
-  log.replaceChildren(...project.log.map(logElement));
+  log.replaceChildren(...project.log.flatMap(logElements));
   if (!project.log.length) {
     const empty = document.createElement('div');
     empty.className = 'empty';
-    empty.innerHTML = '<h1>무엇을 만들까요?</h1><p>만들고 싶은 물건을 말로 설명해 주세요. 크기를 알면 함께 적어 주세요.</p>';
+    empty.innerHTML = '<h1>무엇을 만들까요?</h1><p>만들고 싶은 물건을 말로 설명해 주세요. 크기를 알면 함께 적어 주세요. 스케치나 도면이 있으면 그림이나 PDF로 붙여 주세요.</p>';
     for (const text of EXAMPLES) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -203,6 +302,11 @@ function drawLog() {
       button.onclick = () => void say(text);
       empty.append(button);
     }
+    const fromDrawing = document.createElement('button');
+    fromDrawing.type = 'button';
+    fromDrawing.textContent = '스케치나 도면으로 만들기 (사진, 캡처, PDF)';
+    fromDrawing.onclick = () => files.click();
+    empty.append(fromDrawing);
     log.append(empty);
   }
   scrollToEnd();
@@ -254,7 +358,7 @@ viewer.onSelect = (name) => {
 };
 picked.querySelector('button')!.onclick = () => viewer.select(null);
 const placeholder = () =>
-  selected ? '선택한 부품을 어떻게 바꿀까요?' : current(project.history) ? '고칠 점을 말해 주세요' : '예: 지름 80mm 화분';
+  drawings.length ? '그림에 대해 덧붙일 말 (없으면 바로 보내기)' : selected ? '선택한 부품을 어떻게 바꿀까요?' : current(project.history) ? '고칠 점을 말해 주세요' : '예: 지름 80mm 화분';
 
 // 슬라이더: 움직이는 동안에는 최신 값만 이어서 그리고, 놓으면 기록한다.
 let preview: { name: string; value: number } | null = null;
@@ -401,6 +505,7 @@ async function drawProjects() {
 
 async function open(next: Project) {
   project = next;
+  setDrawings([]);
   viewer.select(null);
   viewer.show(null);
   drawLog();
@@ -443,13 +548,15 @@ function lock() {
   buttons.stl.disabled = buttons.glb.disabled = blocked || !has;
   buttons.new.disabled = buttons.delete.disabled = blocked || !project.log.length;
   projectList.disabled = blocked;
-  send.disabled = busy && !running;
+  send.disabled = (busy || reading) && !running;
+  attach.disabled = reading;
   for (const el of params.querySelectorAll('input')) el.disabled = !!running;
 }
 function refresh() {
   drawParameters();
   lock();
   send.textContent = running ? '중단' : '보내기';
+  attach.textContent = reading ? '읽는 중' : '그림 붙이기';
   input.placeholder = placeholder();
 }
 

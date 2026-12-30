@@ -37,11 +37,22 @@ it('visibleText는 태그가 되다 만 꼬리를 숨긴다', () => {
 
 describe('toSampleInput', () => {
   it('도구 호출과 결과를 글로 바꾸고 마지막 그림만 붙인다', () => {
-    const { input, images } = toSampleInput([{ role: 'user', content: '컵' }, ...model('a', 'A'), ...model('b', 'B')]);
+    const { input, images } = toSampleInput([{ role: 'user', content: '컵' }, ...model('a', 'A'), ...model('b', 'B')], 4);
     expect(input.map((m) => m.role)).toEqual(['user', 'user', 'assistant', 'user', 'assistant', 'user']);
     expect(input[4]!.content).toContain('<code>\nB\n</code>');
     expect(input[5]!.content).toBe('<result>{"ok":true}</result>');
     expect(images).toHaveLength(1);
+  });
+  it('도면은 결과 그림 뒤에 매번 함께 보내고 순서를 알려 준다', () => {
+    const picture = (data: string) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: btoa(data) } });
+    const messages: Message[] = [{ role: 'user', content: [picture('one'), picture('three'), { type: 'text', text: '만들어 줘' }] }, ...model('a', 'A')];
+    const all = toSampleInput(messages, 4);
+    expect(all.images.map((b) => b.size)).toEqual([3, 3, 5]);
+    expect(all.input.at(-1)!.content).toContain("1: your current result (four views); 2: the user's drawing 1 of 2; 3: the user's drawing 2 of 2");
+    expect(all.input[1]!.content).toContain('만들어 줘');
+    expect(toSampleInput(messages, 2).images).toHaveLength(2);
+    expect(toSampleInput(messages, 0).images).toHaveLength(0);
+    expect(toSampleInput(messages.slice(0, 1), 4).input.at(-1)!.content).toContain("1: the user's drawing 1 of 2");
   });
   it('길어지면 오래된 말부터 빼되 마지막 모델은 남긴다', () => {
     const { input } = toSampleInput([
@@ -58,7 +69,7 @@ describe('toSampleInput', () => {
 describe('sampleTurn', () => {
   const collect = async (sample: Sample, signal = new AbortController().signal) => {
     const events: TurnEvent[] = [];
-    for await (const e of sampleTurn(sample, true, [{ role: 'user', content: '컵' }], signal)) events.push(e);
+    for await (const e of sampleTurn(sample, 4, [{ role: 'user', content: '컵' }], signal)) events.push(e);
     return events;
   };
   const streaming = (text: string, truncated = false): Sample => async (_, { onText }) => {

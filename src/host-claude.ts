@@ -4,7 +4,7 @@ import { sampleTurn, type Sample } from './sample.ts';
 
 /** claude.ai 페이지용. 보는 사람의 Claude 계정으로 대화하고, 파일은 claude.ai를 거쳐 저장한다. */
 interface Claude {
-  use(name: 'sample'): Promise<(Sample & { limits(): Promise<{ images?: unknown }> }) | null>;
+  use(name: 'sample'): Promise<(Sample & { limits(): Promise<{ images?: { maxCount: number } }> }) | null>;
   use(name: 'downloads'): Promise<{ save(file: { filename: string; data: Blob }): Promise<unknown> } | null>;
   hot?: { snapshot(state: () => unknown): void; ready?(start: (state: { draft?: unknown }) => void): void };
 }
@@ -14,7 +14,7 @@ export async function* send(messages: Message[], signal: AbortSignal): AsyncGene
   const sample = await claude?.use('sample');
   if (!sample) return yield { type: 'error', code: 'unavailable', message: 'sample is not available' };
   const limits = await sample.limits().catch(() => null);
-  yield* sampleTurn(sample, !!limits?.images, messages, signal);
+  yield* sampleTurn(sample, limits?.images?.maxCount ?? 0, messages, signal);
 }
 
 export const errors = {

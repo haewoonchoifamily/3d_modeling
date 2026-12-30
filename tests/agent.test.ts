@@ -92,6 +92,10 @@ describe('userMessage', () => {
   it('되돌린 모델이면 코드를 함께 보낸다', () => {
     expect(text(userMessage('빨갛게', [applied('a'), applied('b')], version, null))).toContain('CODE');
   });
+  it('도면은 말보다 앞에 붙인다', () => {
+    const m = userMessage('이대로', [], undefined, null, [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'x' } }]);
+    expect((m.content as { type: string }[]).map((b) => b.type)).toEqual(['image', 'text']);
+  });
   it('모델이 없으면 말만 보낸다', () => {
     expect(userMessage('컵', [], undefined, null).content).toEqual([{ type: 'text', text: '컵' }]);
   });
